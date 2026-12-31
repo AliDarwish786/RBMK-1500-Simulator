@@ -1,8 +1,6 @@
 package com.darwish.nppsim;
 
 import java.io.File;
-import java.net.URI;
-import org.apache.commons.lang3.exception.ExceptionUtils;
 
 public class SaveDialog extends javax.swing.JFrame implements UIUpdateable {
 
@@ -11,16 +9,7 @@ public class SaveDialog extends javax.swing.JFrame implements UIUpdateable {
      */
     public SaveDialog() {
         initComponents();
-        try { //ignore IDE nagging about using utilities for conversion
-            String uriString = getClass().getProtectionDomain().getCodeSource().getLocation().toURI().toString();
-            jFileChooser1.setCurrentDirectory(new File(new URI(uriString.substring(0, uriString.lastIndexOf("RBMK-1500-Simulator.jar")) + "/IC/")));
-        } catch (Exception e) {
-            try {
-                jFileChooser1.setCurrentDirectory(new File(getClass().getProtectionDomain().getCodeSource().getLocation().toURI()));
-            } catch (Exception ex) {
-                new ErrorWindow("Error while setting directory for saving IC", ExceptionUtils.getStackTrace(ex), false).setVisible(true);
-            }
-        } 
+        jFileChooser1.setCurrentDirectory(Loader.icDirectory());
     }
 
     /**
@@ -44,7 +33,6 @@ public class SaveDialog extends javax.swing.JFrame implements UIUpdateable {
 
         jFileChooser1.setDialogType(javax.swing.JFileChooser.SAVE_DIALOG);
         jFileChooser1.setApproveButtonText("Save");
-        jFileChooser1.setCurrentDirectory(new java.io.File("/home/ali"));
         jFileChooser1.setDialogTitle("Save IC");
         jFileChooser1.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {

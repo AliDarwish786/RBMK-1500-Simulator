@@ -11,6 +11,7 @@ import static com.darwish.nppsim.NPPSim.tg2;
 import java.io.Serializable;
 
 class TG extends WaterSteamComponent implements Connectable {
+    private static final long serialVersionUID = -7476560576557326393L;
     final Condenser condenser;
     private double lastStepSteamInflow = 0.0;
     private double casingTemp, turbineTemp, load;
@@ -76,7 +77,9 @@ class TG extends WaterSteamComponent implements Connectable {
             }
         });
         if (!this.isTripped() && (tg1.isTripped() || tg2.isTripped()) && core.getThermalPower() > 2400) {
-            autoControl.az1Control.trip("Turbine Trip");
+            autoControl.tripAz1("Both turbines tripped");
+        } else if (!this.isTripped() && core.getThermalPower() > 2400) {
+            autoControl.protection().tripAz3("One turbine tripped");
         }
         tripped = true;
     }
@@ -203,6 +206,10 @@ class TG extends WaterSteamComponent implements Connectable {
     
     public boolean isTripped() {
         return tripped;
+    }
+
+    public boolean isSynced() {
+        return synced;
     }
     
     public double getSteamInflow() {

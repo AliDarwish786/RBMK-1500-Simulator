@@ -36,7 +36,7 @@ class ChannelUIData implements Serializable {
 
 abstract class Channel implements ChannelUIUpdatable, Serializable {
     protected ChannelUIData uiData = new ChannelUIData();
-    private final Double  initialNeutronCount = 1.0;
+    private final Double  initialNeutronCount = 1.0e-12;
     private Double fastNeutronCount = 1.0, thermalNeutronCount = 0.0; //thermalNeutronCount is not used for anything yet
     protected double thermalFissionFactor = 1, thermalUtilizationFactor = 1, resonanceEscapeProb = 0.87, fastFissionFactor = 1, fastNonLeakageProb = 0.97, thermalNonLeakageProb = 0.99;
 
@@ -70,8 +70,8 @@ abstract class Channel implements ChannelUIUpdatable, Serializable {
     public void setNeutronPopulation(Double[] neutronPopulation) {
         fastNeutronCount = neutronPopulation[0];
         thermalNeutronCount = neutronPopulation[1];
-        if (fastNeutronCount < initialNeutronCount) {
-            fastNeutronCount = initialNeutronCount;
+        if (fastNeutronCount < 1.0e-12) {
+            fastNeutronCount = 1.0e-12;
         }
     }
 }
@@ -96,6 +96,7 @@ abstract class CPSChannel extends Channel {
 }
 
 abstract class ControlRodChannel extends CPSChannel {
+    private static final long serialVersionUID = -1852454102091633981L;
     private float position = 1.0f;
     protected float speed = 0.0028571429f;
     protected float scramSpeed = 0.0038461538f;
@@ -118,15 +119,32 @@ abstract class ControlRodChannel extends CPSChannel {
     @Override
     public void update() {
         if (scram) {
-            if (fastScram) {
-                position = NPPMath.updatePositionFromState(2, 2, position, fastScramSpeed);
-            } else {
-                position = NPPMath.updatePositionFromState(2, 2, position, scramSpeed);
+            float scramTravelSpeed = 0.0038461538f; // ordinary rods: about 13 s
+            if (this instanceof FASRChannel) {
+                scramTravelSpeed = fastScram ? 0.02f : 0.0071428571f; // BAZ 2.5 s, AZ-1 7 s
             }
+            position = NPPMath.updatePositionFromState(2, 2, position, scramTravelSpeed);
         } else {
-            position = NPPMath.updatePositionFromState(state, autoState, position, speed);
+            boolean withdrawing = state == 0 || (state == 1 && autoState == 0);
+            position = NPPMath.updatePositionFromState(state, autoState, position, withdrawing ? withdrawalSpeed() : insertionSpeed());
         }
         thermalUtilizationFactor = 1.0 - position;
+    }
+
+    protected float insertionSpeed() {
+        if (this instanceof FASRChannel) {
+            return 0.0041071429f;
+        }
+        // 0.4 m/s over the 7 m travel, 20 updates per second.
+        return 0.0028571429f;
+    }
+
+    protected float withdrawalSpeed() {
+        if (this instanceof LACChannel) {
+            // LAC/LAR rods withdraw at 0.2 m/s.
+            return 0.0014285714f;
+        }
+        return insertionSpeed();
     }
     
     public float getPosition() {
@@ -143,6 +161,10 @@ abstract class ControlRodChannel extends CPSChannel {
     
     public void setAutoState(int autoState) {
         this.autoState = autoState;
+    }
+
+    public int getAutoState() {
+        return autoState;
     }
     
     public void setScram(boolean scram) {
@@ -209,8 +231,8 @@ class LACChannel extends MCRMChannel {
 class FASRChannel extends ControlRodChannel {
     public FASRChannel() {
         speed = 0.0041071429f;
-        scramSpeed = 0.0082142857f;
-        fastScramSpeed = 0.02f;
+        scramSpeed = 0.0071428571f; // AZ-1: full travel in about 7 s
+        fastScramSpeed = 0.02f; // BAZ: full travel in about 2.5 s
         uiData.setName("Fast-Acting Scram Rod");
         uiData.setSelsynColors(Color.RED);
         uiData.setCoreMapColors(Color.RED, Color.PINK);
@@ -316,7 +338,7 @@ class FuelChannel extends Channel implements Connectable, UIReadable {
         steamVolume = 0.0;
         nominalFeedWaterVolume = waterVolume;
         steamDensity = 0.0;
-        thermalFissionFactor = 1.735;
+        thermalFissionFactor = 1.6935;
         resonanceEscapeProbInitial = resonanceEscapeProb;
         thermalUtilizationFactor = 0.75;
         thermalUtilizationFactorInitial = thermalUtilizationFactor;
@@ -382,6 +404,7 @@ class FuelChannel extends Channel implements Connectable, UIReadable {
         steamOutFlow = 0; // reset lostSteam for next timeStep
         waterInflow = 0;
 
+        thermalFissionFactor = 1.6935;
         resonanceEscapeProb = resonanceEscapeProbInitial - thermalPower / 4.25 * 0.03 - (waterTemperature / 300 * 0.005); //greatly simplified for simple core model
         resonanceEscapeProb -= (voidFraction * 0.04);
         thermalUtilizationFactor = (thermalUtilizationFactorInitial - xeThermalUtilizationModifier) + voidFraction * 0.077;
@@ -389,7 +412,7 @@ class FuelChannel extends Channel implements Connectable, UIReadable {
         thermalPower = (this.getNeutronPopulation()[0] / 29986861831.1868724665) * 2.8898254064; // simple mapping of neutron count to thermal power per channel for 4800 MWt
         
         if (thermalPower > 5) {
-            autoControl.az1Control.trip("High Fuel Channel Power");
+            autoControl.tripAz1("High Fuel Channel Power");
         }
         
         //decay heat
@@ -438,7 +461,9 @@ class FuelChannel extends Channel implements Connectable, UIReadable {
             i135Count = 0;
         }
         //xe135Count = 4.6979e19;//1.0521e20; nominal, max xenon pit from 4800 to 0
-        xeThermalUtilizationModifier = (0.876167866 - (3508920.0 / (495929.0 + 3508920.0 + (xe135Count * 1661 * 2000000e-24)))) * 0.9;
+        // Equilibrium Xe-135 worth is kept near 3000 pcm. The iodine/xenon timing is unchanged,
+        // so a shutdown from full power still produces a xenon pit.
+        xeThermalUtilizationModifier = (0.876167866 - (3508920.0 / (495929.0 + 3508920.0 + (xe135Count * 1661 * 2000000e-24)))) * 0.32;
     }
 
     public void setDrain(Connectable drain) {

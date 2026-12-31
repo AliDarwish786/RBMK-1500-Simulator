@@ -60,7 +60,39 @@ public class Loader extends javax.swing.JFrame {
         }
     }
     
+    public static File icDirectory() {
+        File root = applicationRoot();
+        File ic = new File(root, "IC");
+        if (!ic.isDirectory()) {
+            ic.mkdirs();
+        }
+        return ic.isDirectory() ? ic : root;
+    }
+
+    private static File applicationRoot() {
+        try {
+            File location = new File(Loader.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            File dir = location.isFile() ? location.getParentFile() : location;
+            if (dir != null && "classes".equals(dir.getName()) && dir.getParentFile() != null) {
+                dir = dir.getParentFile();
+            }
+            if (dir != null && "target".equals(dir.getName()) && dir.getParentFile() != null) {
+                File parent = dir.getParentFile();
+                if (new File(parent, "pom.xml").isFile() || new File(parent, "IC").isDirectory()) {
+                    dir = parent;
+                }
+            }
+            if (dir != null) {
+                return dir;
+            }
+        } catch (Exception e) {
+            // Fall back to the working directory when the jar location is unavailable.
+        }
+        return new File(System.getProperty("user.dir"));
+    }
+
     public static void main(String args[]) {
+        icDirectory();
         loader = new Loader();
         new Thread(() -> {
             tables = new SteamTables();
@@ -77,7 +109,7 @@ public class Loader extends javax.swing.JFrame {
         jLabel3.setVisible(loading);
         jButton1.setEnabled(!loading);
         jButton2.setEnabled(!loading);
-        //jButton5.setEnabled(!loading); //TODO
+        jButton5.setEnabled(!loading);
     }
     
     /**
@@ -167,7 +199,7 @@ public class Loader extends javax.swing.JFrame {
         });
 
         jLabel2.setFont(new java.awt.Font("Dialog", 2, 12)); // NOI18N
-        jLabel2.setText("Version 1.2.1 Alpha");
+        jLabel2.setText("Version 1.2.2 Alpha");
 
         jButton5.setFont(new java.awt.Font("Dialog", 0, 12)); // NOI18N
         jButton5.setText("Load Standard IC");
@@ -301,7 +333,22 @@ public class Loader extends javax.swing.JFrame {
     }//GEN-LAST:event_jButton4ActionPerformed
 
     private void jButton5ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton5ActionPerformed
-        // TODO add your handling code here:
+        if (loading) {
+            return;
+        }
+        loading = true;
+        java.io.InputStream in = getClass().getResourceAsStream("/res/4800standard");
+        if (in == null) {
+            loading = false;
+            new ErrorWindow("Error Loading IC", "The built-in 4800 standard IC is missing.", true).setVisible(true);
+            return;
+        }
+        NPPSim.load(in);
+        if (Loader.simulation != null) {
+            this.setVisible(false);
+        } else {
+            loading = false;
+        }
     }//GEN-LAST:event_jButton5ActionPerformed
 
     // Variables declaration - do not modify//GEN-BEGIN:variables

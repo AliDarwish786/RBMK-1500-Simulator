@@ -1,8 +1,6 @@
 package com.darwish.nppsim;
 
 import java.io.File;
-import java.net.URI;
-import org.apache.commons.lang3.exception.ExceptionUtils;
 
 public class LoadDialog extends javax.swing.JFrame {
 
@@ -11,16 +9,7 @@ public class LoadDialog extends javax.swing.JFrame {
      */
     public LoadDialog() {
         initComponents();
-         try { //ignore IDE nagging about using utilities for conversion
-            String uriString = getClass().getProtectionDomain().getCodeSource().getLocation().toURI().toString();
-            jFileChooser1.setCurrentDirectory(new File(new URI(uriString.substring(0, uriString.lastIndexOf("RBMK-1500-Simulator.jar")) + "/IC/")));
-        } catch (Exception e) {
-            try {
-                jFileChooser1.setCurrentDirectory(new File(getClass().getProtectionDomain().getCodeSource().getLocation().toURI()));
-            } catch (Exception ex) {
-                new ErrorWindow("Error while setting directory for loading IC", ExceptionUtils.getStackTrace(ex), false).setVisible(true);
-            }
-        } 
+        jFileChooser1.setCurrentDirectory(Loader.icDirectory());
     }
 
     /**

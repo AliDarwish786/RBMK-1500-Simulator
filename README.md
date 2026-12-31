@@ -11,10 +11,10 @@ What has been achieved so far:
 - Selsyn indicators;
 - MTK indicator;
 - Simplified Xenon and decay heat simulation:
+- Simulated Rod Control and Core Safety Systems;
 
 Roadmap (more things will be added to this over time):
 
-- Better Control and Safety Systems;
 - ECCS simulation;
 - Digital MTK with more functionality 
 - Rework of TG and Condensers;
@@ -27,10 +27,9 @@ Roadmap (more things will be added to this over time):
 
 Installation:
 
--  Make sure your machine has the java runtime environment installed (https://www.java.com/)
--  Download the compiled .jar from the releases section
--  Alternatively download the source code and compile your own .jar
-
+- Make sure your machine has the java runtime environment installed (https://www.java.com/)
+- Download the compiled .jar from the releases section
+- Alternatively download the source code and compile your own .jar
 
 All of the code in this project is open-source and can be used and altered in any way possible without prior permission. 
 

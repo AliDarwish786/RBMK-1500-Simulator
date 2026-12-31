@@ -22,6 +22,7 @@ import static com.darwish.nppsim.NPPSim.tg2;
 import java.util.Arrays;
 
 public class AutoControl extends Component {
+    private static final long serialVersionUID = -1287557602209759059L;
     ArrayList<String> eventLog = new ArrayList<>();
     ArrayList<OutflowWaterLevelControl> condenserWaterLevelControl = new ArrayList<>();
     ArrayList<InflowWaterLevelControl> dearatorWaterControl = new ArrayList<>();
@@ -37,6 +38,7 @@ public class AutoControl extends Component {
     ArrayList<OutletSteamPressureControl> msv2Control = new ArrayList<>();
     AZ1Control az1Control;
     FASRControl fasrControl;
+    transient ReactorProtection protection;
     FluidAutomaticRodController automaticRodController, lepController;
     //AutomaticRodController ar1Control, ar2Control, ar12Control, larControl;
     ArrayList<ControlRodChannel> ar1 = new ArrayList<>();
@@ -134,6 +136,30 @@ public class AutoControl extends Component {
             });
         });
         automaticRodController = new FluidAutomaticRodController();
+        protection = new ReactorProtection();
+    }
+
+    ReactorProtection protection() {
+        if (protection == null) {
+            protection = new ReactorProtection();
+        }
+        return protection;
+    }
+
+    public void tripAz1(String reason) {
+        protection().tripAz1(reason);
+    }
+
+    public void tripBaz(String reason) {
+        protection().tripBaz(reason);
+    }
+
+    public void tripBsm(String reason) {
+        protection().tripBsm(reason);
+    }
+
+    public void resetProtection() {
+        protection().reset();
     }
 
     public void update() {
@@ -196,11 +222,11 @@ public class AutoControl extends Component {
                 controller.update();
             }
         });
-        if (az1Control.isEnabled()) {
-            az1Control.update();
-        }
+        protection().update();
         fasrControl.update();
-        automaticRodController.update();
+        if (!protection().isShutdown()) {
+            automaticRodController.update();
+        }
     }
 
     class InflowWaterLevelControl implements Serializable {
@@ -376,6 +402,7 @@ public class AutoControl extends Component {
     }
     
     class AZ1Control implements Serializable {
+        private static final long serialVersionUID = 7404365472010829281L;
         private boolean tripped = false;
         boolean persistentReactivity = false;
         private boolean enabled = true;
@@ -409,22 +436,16 @@ public class AutoControl extends Component {
             }
         }
         
-        public void trip(String reason) {
-            if (tripped) {
-                return;
-            }
-            soundProvider.playContinuously(soundProvider.ALARM_2);
-            recordEvent("AZ-1 Trip Signal: " + reason);
+        void markTripped() {
             tripped = true;
-            core.coreArray.forEach(row -> {
-                row.forEach(channel -> {
-                    if (channel instanceof ControlRodChannel) {
-                        ((ControlRodChannel) channel).setAutoState(2);
-                        ((ControlRodChannel) channel).setState(2);
-                        ((ControlRodChannel) channel).setScram(tripped);
-                    }
-                });
-            });
+        }
+
+        void markReset() {
+            tripped = false;
+        }
+
+        public void trip(String reason) {
+            tripAz1(reason);
         }   
         
         public void reset() {
@@ -456,6 +477,7 @@ public class AutoControl extends Component {
     }
     
      class FASRControl implements Serializable {
+        private static final long serialVersionUID = 9066978668486761715L;
         private boolean tripped = false, sequenceLock = false;
         private ArrayList<FASRChannel> channels = new ArrayList<>();
         
@@ -479,28 +501,19 @@ public class AutoControl extends Component {
             sequenceLock = false;
         }
         
-        public void trip(String reason) {
-            if (tripped) {
-                return;
-            }
-            soundProvider.playContinuously(soundProvider.ALARM_2);
-            recordEvent("BAZ Trip Signal: " + reason);
+        void markTripped() {
             tripped = true;
-            core.coreArray.forEach(row -> {
-                row.forEach(channel -> {
-                    if (channel instanceof ControlRodChannel) {
-                        ((ControlRodChannel) channel).setAutoState(2);
-                        ((ControlRodChannel) channel).setState(2);
-                        ((ControlRodChannel) channel).setScram(tripped);
-                    }
-                });
-            });
-            channels.forEach(channel -> {
-                channel.setFastScram(true);
-            });
-        }   
-        
-        public void reset() {
+        }
+
+        void markReset() {
+            tripped = false;
+        }
+
+        public void trip(String reason) {
+            tripBaz(reason);
+        }
+
+                public void reset() {
             recordEvent("BAZ Reset");
             soundProvider.stop(soundProvider.ALARM_2);
             tripped = false;
@@ -667,6 +680,7 @@ public class AutoControl extends Component {
     }
     
     class FluidAutomaticRodController implements Serializable {
+    private static final long serialVersionUID = 5660065036421002896L;
     private double setpoint = 0.0;
     double ro, roSetpoint, thermalPower, averagePower;
     final ArrayList<ControlRodChannel> linkedChannels = new ArrayList<>();
@@ -675,142 +689,214 @@ public class AutoControl extends Component {
     private final boolean[] error = {false, false, false};
     private final boolean[] limit = {false, false, false};
     private final boolean[] busy = {false, false, false};
+    private transient java.util.HashSet<ControlRodChannel> lacLimitRods = new java.util.HashSet<>();
 
         public void update() {
             thermalPower = core.getThermalPower();
-            toControl.clear();
-            toControl.addAll(linkedChannels);
-            averagePower = 0;
-            boolean upperLimit[] = {false, false, false};
-            boolean lowerLimit[] = {false, false, false};
-            boolean checkError[] = {false, false, false};
-            boolean checkBusy[] = {false, false, false};
-            boolean fineControl = true;
-            for (ControlRodChannel channel: linkedChannels) {
-                averagePower += channel.getNeutronPopulation()[0];
-                if (channel.getPosition() == 0) {
-                    if (ar1.contains(channel)) {
-                        upperLimit[1] = true;
-                    } else if (ar2.contains(channel)) {
-                        upperLimit[2] = true;
-                    } else {
-                        upperLimit[0] = true;
+            for (int i = 0; i < 3; i++) {
+                busy[i] = false;
+                error[i] = false;
+                limit[i] = false;
+            }
+            if (lacLimitRods == null) {
+                lacLimitRods = new java.util.HashSet<>();
+            }
+            lacLimitRods.clear();
+            ReactorProtection protection = protection();
+            if (protection.isAz2() || protection.isAz3() || protection.isAz4() || protection.isAz6()) {
+                // Protection owns the rods it is driving this tick. Holding them here
+                // cancelled the AZ-2, AZ-3 and AZ-4 insertion commands.
+                if (!protection.isDrivingLac()) {
+                    holdGroup(lar, 0);
+                }
+                if (!protection.isDrivingAr()) {
+                    holdGroup(ar1, 1);
+                    holdGroup(ar2, 2);
+                }
+                for (ControlRodChannel rod : lar) {
+                    if (rod.getAutoState() == 2 && rod.getPosition() >= 0.999f) {
+                        lacLimitRods.add(rod);
                     }
-                } else if (channel.getPosition() == 1) {
-                    if (ar1.contains(channel)) {
-                        lowerLimit[1] = true;
-                    } else if (ar2.contains(channel)) {
-                        lowerLimit[2] = true;
-                    } else {
-                        lowerLimit[0] = true;
+                }
+                limit[0] = !lacLimitRods.isEmpty();
+                return;
+            }
+            if (setpoint <= 0 && thermalPower > 1) {
+                setpoint = thermalPower;
+            }
+            boolean lacOn = enabled[0];
+            boolean ar1On = enabled[1];
+            boolean ar2On = enabled[2];
+            int workingAr = 0;
+            int neededMove = 1;
+            if (thermalPower > setpoint + 8) {
+                neededMove = 2;
+            } else if (thermalPower < setpoint - 8) {
+                neededMove = 0;
+            }
+            if (ar1On && ar2On) {
+                // Keep 1AR in control while it can still move the way the power error needs.
+                // Hand over to 2AR only when 1AR is exhausted in that direction and 2AR can move.
+                if (neededMove == 1 || canMove(ar1, neededMove) || !canMove(ar2, neededMove)) {
+                    workingAr = 1;
+                } else {
+                    workingAr = 2;
+                }
+            } else if (ar1On) {
+                workingAr = 1;
+            } else if (ar2On) {
+                workingAr = 2;
+            }
+            if (workingAr == 1) {
+                drivePowerGroup(ar1, 1, thermalPower, setpoint);
+                if (ar2On) {
+                    markPowerGroup(ar2, 2, thermalPower, setpoint);
+                }
+                holdGroup(ar2, 2);
+            } else if (workingAr == 2) {
+                drivePowerGroup(ar2, 2, thermalPower, setpoint);
+                if (ar1On) {
+                    markPowerGroup(ar1, 1, thermalPower, setpoint);
+                }
+                holdGroup(ar1, 1);
+            } else {
+                holdGroup(ar1, 1);
+                holdGroup(ar2, 2);
+            }
+            if (lacOn) {
+                driveLac(workingAr != 0);
+            } else {
+                holdGroup(lar, 0);
+            }
+        }
+
+        private void drivePowerGroup(ArrayList<ControlRodChannel> rods, int index, double power, double target) {
+            int direction = markPowerGroup(rods, index, power, target);
+            for (ControlRodChannel rod : rods) {
+                rod.setAutoState(direction);
+                if (direction != 1 && rod.getPosition() > 0 && rod.getPosition() < 1) {
+                    busy[index] = true;
+                }
+            }
+        }
+
+        private int markPowerGroup(ArrayList<ControlRodChannel> rods, int index, double power, double target) {
+            boolean inserted = groupAtLimit(rods, 1);
+            boolean withdrawn = groupAtLimit(rods, 0);
+            limit[index] = (power > target + 8 && inserted) || (power < target - 8 && withdrawn);
+            error[index] = limit[index];
+            int direction = 1;
+            if (power > target + 8) {
+                direction = 2;
+            } else if (power < target - 8) {
+                direction = fasrControl.getSequenceBlock() ? 1 : 0;
+                if (fasrControl.getSequenceBlock()) {
+                    error[index] = true;
+                }
+            }
+            return direction;
+        }
+
+        private void driveLac(boolean shapingOnly) {
+            ReactorProtection protection = protection();
+            double average = 0;
+            int zones = Math.min(lar.size(), protection.zoneCount());
+            for (int z = 0; z < zones; z++) {
+                average += protection.zoneDetectorPower(z);
+            }
+            average = zones == 0 ? 0 : average / zones;
+            boolean anyBusy = false;
+            boolean anyLimit = false;
+            // With AR off, LAC also has to hold total power. The zone band alone can
+            // leave every zone inside its limit while reactor power drifts away.
+            boolean powerHigh = !shapingOnly && setpoint > 0 && thermalPower > setpoint + 8;
+            boolean powerLow = !shapingOnly && setpoint > 0 && thermalPower < setpoint - 8;
+            boolean lowZoneCanWithdraw = false;
+            boolean highZoneCanInsert = false;
+            if (powerLow || powerHigh) {
+                for (int z = 0; z < zones; z++) {
+                    double zonePower = protection.zoneDetectorPower(z);
+                    ControlRodChannel rod = lar.get(z);
+                    if (powerLow && zonePower < average && rod.getPosition() > 0.001f) {
+                        lowZoneCanWithdraw = true;
+                    }
+                    if (powerHigh && zonePower > average && rod.getPosition() < 0.999f) {
+                        highZoneCanInsert = true;
                     }
                 }
             }
-            averagePower /= linkedChannels.size();
-            ro = core.getReactivity();
-            roSetpoint = 0 + ((setpoint - thermalPower) / 50000); 
-            if (ro  > roSetpoint + 0.00001) {
-                if (ro  > roSetpoint + 0.0001) {
-                    fineControl = false;
+            for (int z = 0; z < zones; z++) {
+                ControlRodChannel rod = lar.get(z);
+                // Detector patches sit in the hotter interior, so their average is
+                // the shaping target. Total power is held separately when AR is off.
+                double zoneTarget = average;
+                double zonePower = protection.zoneDetectorPower(z);
+                int direction = 1;
+                double band = 0.04;
+                boolean insertForPower = powerHigh && (zonePower > zoneTarget || !highZoneCanInsert);
+                boolean withdrawForPower = powerLow && (zonePower < zoneTarget || !lowZoneCanWithdraw);
+                if (zonePower > zoneTarget * (1.0 + band) + 4 || insertForPower) {
+                    direction = 2;
+                } else if (zonePower < zoneTarget * (1.0 - band) - 4 || withdrawForPower) {
+                    direction = fasrControl.getSequenceBlock() ? 1 : 0;
                 }
-                for (int i = 0; i < 3; i++) {
-                    limit[i] = lowerLimit[i];
-                    if (limit[i]) {
-                        checkError[i] = true;
-                    }
+                if ((direction == 2 && rod.getPosition() >= 1) || (direction == 0 && rod.getPosition() <= 0)) {
+                    anyLimit = true;
+                    lacLimitRods.add(rod);
+                    direction = 1;
                 }
-                if (!(limit[0] || limit[1] || limit[2])) {
-                    for (ControlRodChannel channel: linkedChannels) {
-                        if (channel.getNeutronPopulation()[0] < averagePower * 0.99) {
-                            toControl.remove(channel);
-                            channel.setAutoState(0);
-                        }
-                    }
+                rod.setAutoState(direction);
+                if (direction != 1) {
+                    anyBusy = true;
                 }
-                if (toControl.isEmpty()) {
-                    toControl.addAll(linkedChannels);
-                }
-                for (ControlRodChannel rod: toControl) {
-                    if (rod.getPosition() < 1) {
-                        if (fineControl) {
-                            rod.setAutoState(1);
-                            rod.setPosition(rod.getPosition() + 0.00025f);
-                            if (rod.getPosition() > 1) {
-                                rod.setPosition(1);
-                            }
-                        } else {
-                            rod.setAutoState(2);
-                        }
-                        if (ar1.contains(rod)) {
-                            checkBusy[1] = true;
-                        } else if (ar2.contains(rod)) {
-                            checkBusy[2] = true;
-                        } else {
-                            checkBusy[0] = true;
-                        }
-                    }
-                }
-            } else if (ro < roSetpoint - 0.00001) { 
-                if (ro  < roSetpoint - 0.0001) {
-                    fineControl = false;
-                }
-                for (int i = 0; i < 3; i++) {
-                    limit[i] = upperLimit[i];
-                }
-                if (fasrControl.getSequenceBlock()) {
-                    for (int i = 0; i < 3; i++) {
-                        error[i] = true;
-                        busy[i] = false;
-                    }
-                    for (ControlRodChannel rod: linkedChannels) {
-                        rod.setAutoState(1);
-                    }
-                    return;
-                }
-                if (!(limit[0] || limit[1] || limit[2])) {
-                    for (ControlRodChannel channel: linkedChannels) {
-                        if (channel.getNeutronPopulation()[0] > averagePower * 1.01) {
-                            toControl.remove(channel);
-                            channel.setAutoState(2);
-                        }
-                    }
-                }
-                if (toControl.isEmpty()) {
-                    toControl.addAll(linkedChannels);
-                }
-                for (ControlRodChannel rod: toControl) {
-                    if (rod.getPosition() > 0) {
-                        if (fineControl) {
-                            rod.setAutoState(1);
-                            rod.setPosition(rod.getPosition() - 0.00025f);
-                            if (rod.getPosition() < 0) {
-                                rod.setPosition(0);
-                            }
-                        } else {
-                            rod.setAutoState(0);
-                        }
-                        if (ar1.contains(rod)) {
-                            checkBusy[1] = true;
-                        } else if (ar2.contains(rod)) {
-                            checkBusy[2] = true;
-                        } else {
-                            checkBusy[0] = true;
-                        }
-                    }
-                }
-            } else {
-                for (int i = 0; i < 3; i++) {
-                    busy[i] = false;
-                    limit[i] = false;
-                }
-                for (ControlRodChannel rod: linkedChannels) {
+            }
+            busy[0] = anyBusy;
+            limit[0] = anyLimit;
+            error[0] = anyLimit;
+        }
+
+        private void holdGroup(ArrayList<ControlRodChannel> rods, int index) {
+            for (ControlRodChannel rod : rods) {
+                if (!enabled[index] || index != 0) {
                     rod.setAutoState(1);
                 }
             }
-            for (int i = 0; i < 3; i++) {
-                    error[i] = checkError[i];
-                    busy[i] = checkBusy[i];
+            if (!enabled[index]) {
+                for (ControlRodChannel rod : rods) {
+                    rod.setAutoState(1);
                 }
+            }
+        }
+
+        private boolean canMove(ArrayList<ControlRodChannel> rods, int direction) {
+            for (ControlRodChannel rod : rods) {
+                if (direction == 2 && rod.getPosition() < 0.999f) {
+                    return true;
+                }
+                if (direction == 0 && rod.getPosition() > 0.001f) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean groupAtLimit(ArrayList<ControlRodChannel> rods) {
+            return groupAtLimit(rods, 0) || groupAtLimit(rods, 1);
+        }
+
+        private boolean groupAtLimit(ArrayList<ControlRodChannel> rods, int position) {
+            if (rods.isEmpty()) {
+                return false;
+            }
+            for (ControlRodChannel rod : rods) {
+                if (position == 0 && rod.getPosition() > 0.001f) {
+                    return false;
+                }
+                if (position == 1 && rod.getPosition() < 0.999f) {
+                    return false;
+                }
+            }
+            return true;
         }
         
         public void setSetpoint(double setpoint) {
@@ -831,6 +917,10 @@ public class AutoControl extends Component {
         
         public boolean[] onLimit() {
             return limit;
+        }
+
+        public boolean isLacRodOnLimit(ControlRodChannel rod) {
+            return lacLimitRods != null && lacLimitRods.contains(rod);
         }
         
         public boolean[] isBusy() {

@@ -50,33 +50,47 @@ public class Core extends Component {
                     if (channel instanceof FuelChannel) {
                         fcNeutronCount += fastNeutronCount;
                     }
-                    Double propagatedFastNeutrons = fastNeutronCount;
-                    Double propagatedThermalNeutrons = thermalNeutronCount;
-                    Double[][] neighborChannels = new Double[8][2]; // an array of neighboring positions in a 9x9 grid omitting the 'self' position at the center starting clockwise from upper left
-                    short neighborCount = 0;
                     if (coreArray.get(x).get(y) instanceof VoidChannel) {
                         continue;
                     }
+                    // Simplified diffusion: most neutrons stay in the originating cell.
+                    // A migration fraction leaks to the eight neighbours, with diagonals
+                    // weighted less because those cells are farther away. Directions with
+                    // no usable neighbour leak out of the core instead of being forced
+                    // into the remaining cells.
+                    final double stayFraction = 0.42;
+                    final double coupleFraction = 1.0 - stayFraction;
+                    final double fullNeighbourWeight = 6.0; // 4 orthogonal + 4 * 0.5 diagonal
+                    double availableWeight = 0.0;
+                    double[] neighbourWeight = new double[8];
+                    Double[][] neighborChannels = new Double[8][];
                     for (short c = 0; c < 8; c++) {
                         short[] neighborXY = getNeighborCoordinates(x, y, c);
-                        if (neighborXY[0] < 0 || neighborXY[0] > 55 || neighborXY[1] < 0 || neighborXY[1] > 55) { //continue if a neighboring channel would be outside of the core array or is VoidChannel
+                        if (neighborXY[0] < 0 || neighborXY[0] > 55 || neighborXY[1] < 0 || neighborXY[1] > 55) {
                             continue;
                         }
                         if (coreArray.get(neighborXY[0]).get(neighborXY[1]) instanceof VoidChannel) {
                             continue;
                         }
-                        neighborCount++;
-                        neighborChannels[c] = nextGenerationCount.get(neighborXY[0]).get(neighborXY[1]); //finally assign address of neighbor's neutron count array for next gen
+                        neighbourWeight[c] = (c == 1 || c == 3 || c == 4 || c == 6) ? 1.0 : 0.5;
+                        availableWeight += neighbourWeight[c];
+                        neighborChannels[c] = nextGenerationCount.get(neighborXY[0]).get(neighborXY[1]);
                     }
-                    propagatedFastNeutrons /= neighborCount;
-                    propagatedThermalNeutrons /= neighborCount;
-                    for (int i = 0; i < 8; i++) {   //send neutrons to adjecent channels if it was assigned an address
-                        if (neighborChannels[i][0] == null) {
+                    Double[] self = nextGenerationCount.get(x).get(y);
+                    self[0] += fastNeutronCount * stayFraction;
+                    self[1] += thermalNeutronCount * stayFraction;
+                    if (availableWeight <= 0.0) {
+                        continue;
+                    }
+                    for (int i = 0; i < 8; i++) {
+                        if (neighborChannels[i] == null) {
                             continue;
                         }
-                        neighborChannels[i][0] += propagatedFastNeutrons;
-                        neighborChannels[i][1] += propagatedThermalNeutrons;
+                        double share = coupleFraction * neighbourWeight[i] / fullNeighbourWeight;
+                        neighborChannels[i][0] += fastNeutronCount * share;
+                        neighborChannels[i][1] += thermalNeutronCount * share;
                     }
+                    // The share belonging to missing neighbours is not redistributed, so it leaks out of the core.
                 }
             }
             for (int x = 0; x < coreArray.size(); x++) { //update neutron population to new generation after propagation

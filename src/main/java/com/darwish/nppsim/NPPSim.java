@@ -556,14 +556,20 @@ public class NPPSim {
     }
     
     public static void load(File file) {
+        try {
+            load(new FileInputStream(file));
+        } catch (Exception e) {
+            Loader.loader.setLoading(false);
+            new ErrorWindow("Error Loading IC", ExceptionUtils.getStackTrace(e), true).setVisible(true);
+        }
+    }
+
+    public static void load(java.io.InputStream in) {
         Loader.loader.setLoading(false);
         try (
-         FileInputStream fin = new FileInputStream(file);
-         ObjectInputStream ois = new ObjectInputStream(fin);          
+         ObjectInputStream ois = new ObjectInputStream(in);
         ) {
             List<Serializable> read = (List<Serializable>) ois.readObject();
-            ois.close();
-            fin.close();
             endSimulation();
             Loader.simulation = new NPPSim(read);
         } catch (Exception e) {

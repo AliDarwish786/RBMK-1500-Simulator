@@ -48,6 +48,12 @@ public class ManualRodControl extends javax.swing.JPanel {
                                 button.setUI(new MetalToggleButtonUI() {
                                     @Override
                                     protected Color getSelectColor() {
+                                        if (channel instanceof LEPChannel
+                                                && ((ControlRodChannel) channel).getAutoState() == 2
+                                                && ((ControlRodChannel) channel).getPosition() < 0.999f
+                                                && Annunciator.annunciatorBlinker) {
+                                            return channel.uiData.UISelsynColor.brighter().brighter();
+                                        }
                                         if (channel instanceof LACChannel) {
                                             return new MCRChannel().uiData.UISelectedColor;
                                         }
@@ -96,6 +102,30 @@ public class ManualRodControl extends javax.swing.JPanel {
                     rodButtonBinding.get(channel).setBackground(FASR_OFF);
                 }
             } 
+        });
+        rodButtonBinding.forEach((channel, button) -> {
+            if (channel instanceof FASRChannel) {
+                return;
+            }
+            boolean lepInserting = channel instanceof LEPChannel
+                    && channel.getAutoState() == 2
+                    && channel.getPosition() < 0.999f;
+            if (button.isSelected()) {
+                if (lepInserting) {
+                    button.repaint();
+                }
+                return;
+            }
+            boolean blink = lepInserting;
+            if (channel instanceof LACChannel) {
+                blink = NPPSim.autoControl.automaticRodController.isEnabled()[0]
+                        && NPPSim.autoControl.automaticRodController.isLacRodOnLimit(channel);
+            }
+            if (blink && blinker) {
+                button.setBackground(channel.getUIData().UISelsynColor.brighter().brighter());
+            } else {
+                button.setBackground(channel.getUIData().UISelsynColor.darker());
+            }
         });
     }
     

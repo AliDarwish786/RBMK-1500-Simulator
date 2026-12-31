@@ -107,6 +107,7 @@ public class UI extends javax.swing.JFrame implements Serializable {
             headerFlow1.setLcdValue(mcc.pHeader2.getWaterInflowRate());
             electric1.setLcdValue(tg1.getGeneratorLoad());
             electric2.setLcdValue(tg2.getGeneratorLoad());
+            setpoint.setLcdValue(autoControl.automaticRodController.getSetpoint());
             press1.setLcdValue(mcc.drum1.getPressure());
             press2.setLcdValue(mcc.drum2.getPressure());
         });
@@ -133,15 +134,40 @@ public class UI extends javax.swing.JFrame implements Serializable {
                         if (this.isFocused()) {
                             manualRodControl1.update();
                             java.awt.EventQueue.invokeLater(() -> {
-                                if (autoControl.az1Control.isTripped()) {
+                                if (autoControl.protection().isAz1()) {
                                     rodLimit1.setBackground(Annunciator.REDON_COLOR);
                                 } else {
                                     rodLimit1.setBackground(Annunciator.REDOFF_COLOR);
                                 }
-                                if (autoControl.fasrControl.isTripped()) {
+                                if (autoControl.protection().isAz2()) {
+                                    rodLimit2.setBackground(Annunciator.REDON_COLOR);
+                                } else {
+                                    rodLimit2.setBackground(Annunciator.REDOFF_COLOR);
+                                }
+                                if (autoControl.protection().isAz6()) {
+                                    rodLimit3.setBackground(Annunciator.REDON_COLOR);
+                                } else {
+                                    rodLimit3.setBackground(Annunciator.REDOFF_COLOR);
+                                }
+                                if (autoControl.protection().isAz4()) {
+                                    rodLimit4.setBackground(Annunciator.YELLOWON_COLOR);
+                                } else {
+                                    rodLimit4.setBackground(Annunciator.YELLOWOFF_COLOR);
+                                }
+                                if (autoControl.protection().isAz3()) {
+                                    rodLimit5.setBackground(Annunciator.YELLOWON_COLOR);
+                                } else {
+                                    rodLimit5.setBackground(Annunciator.YELLOWOFF_COLOR);
+                                }
+                                if (autoControl.protection().isBaz()) {
                                     rodLimit10.setBackground(Annunciator.REDON_COLOR);
                                 } else {
                                     rodLimit10.setBackground(Annunciator.REDOFF_COLOR);
+                                }
+                                if (autoControl.protection().isLepActive()) {
+                                    rodLimit6.setBackground(Annunciator.YELLOWON_COLOR);
+                                } else {
+                                    rodLimit6.setBackground(Annunciator.YELLOWOFF_COLOR);
                                 }
                                 if (autoControl.automaticRodController.isEnabled()[0]) {
                                     if (autoControl.automaticRodController.onLimit()[0]) {
@@ -232,7 +258,16 @@ public class UI extends javax.swing.JFrame implements Serializable {
                 break;
             }
         }
-        boolean arInop = (autoControl.automaticRodController.isEnabled()[1] && autoControl.automaticRodController.hasError()[1] && autoControl.automaticRodController.onLimit()[1]) || (autoControl.automaticRodController.isEnabled()[2] && autoControl.automaticRodController.hasError()[2] && autoControl.automaticRodController.onLimit()[2]);
+        boolean ar1On = autoControl.automaticRodController.isEnabled()[1];
+        boolean ar2On = autoControl.automaticRodController.isEnabled()[2];
+        boolean ar1Limited = autoControl.automaticRodController.hasError()[1] && autoControl.automaticRodController.onLimit()[1];
+        boolean ar2Limited = autoControl.automaticRodController.hasError()[2] && autoControl.automaticRodController.onLimit()[2];
+        boolean arInop;
+        if (ar1On && ar2On) {
+            arInop = ar1Limited && ar2Limited;
+        } else {
+            arInop = (ar1On && ar1Limited) || (ar2On && ar2Limited);
+        }
         boolean lacInop = autoControl.automaticRodController.isEnabled()[0] && autoControl.automaticRodController.hasError()[0] && autoControl.automaticRodController.onLimit()[0];
         double currentPeriod = core.getPeriod();
         boolean periodLess30 = currentPeriod < 30 && currentPeriod > 0;
@@ -397,6 +432,7 @@ public class UI extends javax.swing.JFrame implements Serializable {
         rodLimit10 = new javax.swing.JTextField();
         rodLimit4 = new javax.swing.JTextField();
         rodLimit5 = new javax.swing.JTextField();
+        rodLimit6 = new javax.swing.JTextField();
         jButton4 = new javax.swing.JButton();
         jPanel5 = new javax.swing.JPanel();
         rodsOut1 = new javax.swing.JButton();
@@ -727,7 +763,7 @@ public class UI extends javax.swing.JFrame implements Serializable {
             }
         });
 
-        jPanel2.setLayout(new java.awt.GridLayout(2, 3));
+        jPanel2.setLayout(new java.awt.GridLayout(3, 3));
 
         rodLimit1.setEditable(false);
         rodLimit1.setBackground(new java.awt.Color(142, 0, 0));
@@ -783,6 +819,15 @@ public class UI extends javax.swing.JFrame implements Serializable {
         rodLimit5.setBorder(javax.swing.BorderFactory.createEtchedBorder(javax.swing.border.EtchedBorder.RAISED));
         jPanel2.add(rodLimit5);
 
+        rodLimit6.setEditable(false);
+        rodLimit6.setBackground(new java.awt.Color(107, 103, 0));
+        rodLimit6.setFont(new java.awt.Font("Dialog", 0, 10)); // NOI18N
+        rodLimit6.setForeground(new java.awt.Color(0, 0, 0));
+        rodLimit6.setHorizontalAlignment(javax.swing.JTextField.CENTER);
+        rodLimit6.setText("LEP");
+        rodLimit6.setBorder(javax.swing.BorderFactory.createEtchedBorder(javax.swing.border.EtchedBorder.RAISED));
+        jPanel2.add(rodLimit6);
+
         jButton4.setBackground(new java.awt.Color(183, 0, 0));
         jButton4.setText("BSM");
         jButton4.setMargin(new java.awt.Insets(0, 0, 0, 0));
@@ -812,7 +857,7 @@ public class UI extends javax.swing.JFrame implements Serializable {
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel4Layout.createSequentialGroup()
                 .addContainerGap()
                 .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(jPanel2, javax.swing.GroupLayout.PREFERRED_SIZE, 80, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(jPanel2, javax.swing.GroupLayout.PREFERRED_SIZE, 108, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addGroup(jPanel4Layout.createSequentialGroup()
                         .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                             .addComponent(jButton3, javax.swing.GroupLayout.PREFERRED_SIZE, 45, javax.swing.GroupLayout.PREFERRED_SIZE)
@@ -1878,12 +1923,11 @@ public class UI extends javax.swing.JFrame implements Serializable {
     }//GEN-LAST:event_rodsOut1ActionPerformed
 
     private void jButton3ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton3ActionPerformed
-        autoControl.az1Control.trip("AZ-1K Pressed");
+        autoControl.tripAz1("AZ-1K Pressed");
     }//GEN-LAST:event_jButton3ActionPerformed
 
     private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton2ActionPerformed
-        autoControl.az1Control.reset();
-        autoControl.fasrControl.reset();
+        autoControl.resetProtection();
     }//GEN-LAST:event_jButton2ActionPerformed
 
     private void formWindowClosed(java.awt.event.WindowEvent evt) {//GEN-FIRST:event_formWindowClosed
@@ -2040,7 +2084,7 @@ public class UI extends javax.swing.JFrame implements Serializable {
     }//GEN-LAST:event_jRadioButtonMenuItem6ActionPerformed
 
     private void jButton4ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton4ActionPerformed
-         autoControl.fasrControl.trip("BSM Button Pressed");
+         autoControl.tripBsm("BSM Button Pressed");
     }//GEN-LAST:event_jButton4ActionPerformed
 
     private void jMenuItem12ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jMenuItem12ActionPerformed
@@ -2172,6 +2216,7 @@ public class UI extends javax.swing.JFrame implements Serializable {
     private javax.swing.JTextField rodLimit3;
     private javax.swing.JTextField rodLimit4;
     private javax.swing.JTextField rodLimit5;
+    private javax.swing.JTextField rodLimit6;
     private javax.swing.JTextField rodSeq;
     private javax.swing.JTextField rodTravel;
     private javax.swing.JButton rodsIn;
